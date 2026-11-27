@@ -42,6 +42,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Install X11 headers for native modules
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libxtst-dev libxext-dev libxrandr-dev libxkbfile-dev
       - name: Build desktop (light)
         working-directory: apps/desktop
         run: |
