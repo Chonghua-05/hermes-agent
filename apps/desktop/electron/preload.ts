@@ -50,6 +50,24 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
       return () => ipcRenderer.removeListener('hermes:ui-preferences:changed', listener)
     }
   },
+  // Reverse SSH tunnel (remote-access.ts): config lives in userData, the main
+  // process owns the ssh child and pushes status events.
+  remoteAccess: {
+    read: () => ipcRenderer.invoke('hermes:remote-access:read'),
+    save: config => ipcRenderer.invoke('hermes:remote-access:save', config),
+    start: () => ipcRenderer.invoke('hermes:remote-access:start'),
+    stop: () => ipcRenderer.invoke('hermes:remote-access:stop'),
+    onStatus: callback => {
+      const listener = (_event, status) => callback(status)
+      ipcRenderer.on('hermes:remote-access:status', listener)
+
+      return () => ipcRenderer.removeListener('hermes:remote-access:status', listener)
+    }
+  },
+  portableUpdate: {
+    check: () => ipcRenderer.invoke('hermes:portable-update:check'),
+    apply: () => ipcRenderer.invoke('hermes:portable-update:apply')
+  },
   getConnection: (profile, opts) => ipcRenderer.invoke('hermes:connection', profile, opts),
   // Loopback origin that hosts YouTube's player for the file:// renderer.
   getEmbedHostOrigin: () => ipcRenderer.invoke('hermes:embed-host:origin'),

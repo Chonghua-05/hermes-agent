@@ -131,6 +131,9 @@ import { registerChallengeWindowIpc } from './challenge-window-ipc'
 import { provisionCliLinks, shouldProvisionBundledCliLinks } from './cli-provision'
 import { readClipboardImagePng } from './clipboard-image'
 import { registerClipboardTextIpc } from './clipboard-ipc'
+import { RemoteAccessManager, isConfigRunnable } from './remote-access'
+import { registerRemoteAccessIpc } from './remote-access-ipc'
+import { registerPortableUpdateIpc } from './portable-update-ipc'
 import { closeStopFailureMessage, finishWindowsCloseStop, type RuntimeLock } from './close-stop-kill'
 import { shouldAttemptCloudBootCascade } from './cloud-boot-cascade'
 import { discoverWithTeamFallback } from './cloud-discovery'
@@ -747,6 +750,20 @@ if (USER_DATA_OVERRIDE || process.env.HERMES_DATA_DIR_SUFFIX) {
   const resolvedUserData: string = resolveDesktopUserData(app.getPath('userData'))
   fs.mkdirSync(resolvedUserData, { recursive: true })
   app.setPath('userData', resolvedUserData)
+}
+
+// Portable (single-exe / green tarball) builds: electron-builder exports
+// PORTABLE_EXECUTABLE_DIR. Keep every piece of state next to the executable so
+// the install stays green — nothing in %APPDATA% and nothing in the registry.
+// An explicit HERMES_DESKTOP_USER_DATA_DIR still wins.
+if (
+  process.env.PORTABLE_EXECUTABLE_DIR &&
+  !USER_DATA_OVERRIDE &&
+  !process.env.HERMES_DATA_DIR_SUFFIX
+) {
+  const portableUserData = path.join(process.env.PORTABLE_EXECUTABLE_DIR, 'data')
+  fs.mkdirSync(portableUserData, { recursive: true })
+  app.setPath('userData', portableUserData)
 }
 
 // Only the lock owner may persist launch recovery markers, adopt a workspace or start a
@@ -15934,6 +15951,38 @@ ipcMain.handle('hermes:selectPaths', async (_event, options: any = {}) => {
 
 // Clipboard text read/write for the renderer (clipboard-ipc.ts).
 registerClipboardTextIpc(ipcMain, clipboard)
+
+// Reverse SSH remote access (remote-access.ts): lets this portable install be
+// reached from a public host without frpc/systemd.
+const remoteAccessManager = new RemoteAccessManager()
+const remoteAccessConfig = registerRemoteAccessIpc({
+  ipcMain,
+  manager: remoteAccessManager,
+  configPath: path.join(app.getPath('userData'), 'remote-access.json'),
+  broadcast: status => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send('hermes:remote-access:status', status)
+    }
+  }
+})
+
+if (remoteAccessConfig.autostart && isConfigRunnable(remoteAccessConfig)) {
+  remoteAccessManager.start()
+}
+
+// Portable self-update (portable-updater.ts): green builds have no installer, so
+// they read the fork's GitHub Releases directly. Harmless on packaged builds —
+// the UI only surfaces it when the app is running portable.
+registerPortableUpdateIpc({
+  ipcMain,
+  appVersion: app.getVersion(),
+  platform: process.platform,
+  arch: process.arch,
+  stagingDir: path.join(app.getPath('userData'), 'updates'),
+  appRoot: path.dirname(app.getPath('exe')),
+  executable: app.getPath('exe'),
+  quit: () => app.quit()
+})
 
 // Save dialogs: the path picker (profile export) and /save's main-process write (save-text-file.ts).
 registerSaveDialogIpc(ipcMain, {

@@ -9,6 +9,7 @@ import type { MachineProfile } from '../electron/machine-profile'
 import type { HermesNotification } from '../electron/notification-types'
 import type { KeepAwakeMode } from '../electron/power-save'
 import type { PresenceSnapshot } from '../electron/presence'
+import type { RemoteAccessConfig, RemoteAccessStatus } from '../electron/remote-access'
 import type { UpdateHoldWire } from '../electron/update-hold-types'
 import type { UpdateRunReport } from '../electron/updater/update-metrics'
 import type { WindowSizeMode } from '../electron/window-size-types'
@@ -441,6 +442,25 @@ declare global {
       /** This machine's shared UI preferences store (#145213): preload IPC natively,
        *  `/api/ui-preferences` on the Webapp. */
       uiPreferences?: UiPreferencesBridge
+      remoteAccess?: {
+        read: () => Promise<{ config: RemoteAccessConfig; status: RemoteAccessStatus }>
+        save: (
+          config: RemoteAccessConfig
+        ) => Promise<{ config: RemoteAccessConfig; status: RemoteAccessStatus }>
+        start: () => Promise<RemoteAccessStatus>
+        stop: () => Promise<RemoteAccessStatus>
+        onStatus: (callback: (status: RemoteAccessStatus) => void) => () => void
+      }
+      portableUpdate?: {
+        check: () => Promise<{
+          currentVersion: string
+          available: boolean
+          version: string | null
+          assetName: string | null
+          error: string | null
+        }>
+        apply: () => Promise<{ ok: boolean; error?: string }>
+      }
       setTranslucency?: (payload: TranslucencyState) => void
       setKeepAwake?: (mode: KeepAwakeMode) => void
       onKeepAwakeOffer?: (callback: () => void) => () => void
