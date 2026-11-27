@@ -1,0 +1,113 @@
+name: portable-release
+
+# Green/portable desktop builds (light variant: remote-only client, no bundled
+# Python/Node runtime). Produces:
+#   - Windows: a single self-extracting .exe (electron-builder "portable", no
+#     installer, no registry, userData redirected next to the exe by the app).
+#   - Linux: a plain .tar.gz of the unpacked app for drop-in green installs.
+# Tag pushes also publish a GitHub Release that the in-app updater reads.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a GitHub release for the current ref'
+        type: boolean
+        default: false
+  push:
+    tags:
+      - 'portable-v*'
+
+concurrency:
+  group: portable-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  HERMES_DESKTOP_VARIANT: light
+
+jobs:
+  linux:
+    name: linux-x64 tar.gz
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build desktop (light)
+        working-directory: apps/desktop
+        run: |
+          pnpm run build
+          pnpm run builder --linux tar.gz --publish never
+      - name: Collect artifacts
+        run: |
+          mkdir -p out
+          find apps/desktop/dist -maxdepth 1 -name '*.tar.gz' -exec cp {} out/ \;
+          cd out && for f in *.tar.gz; do sha256sum "$f" > "$f.sha256"; done
+          ls -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-linux-x64
+          path: out/*
+          if-no-files-found: error
+
+  windows:
+    name: win-x64 portable exe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build desktop (light, portable)
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          pnpm run build
+          pnpm run builder --win portable --publish never
+      - name: Collect artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Get-ChildItem apps/desktop/dist -Filter *.exe | Copy-Item -Destination out
+          Get-ChildItem out -Filter *.exe | ForEach-Object {
+            (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.Name |
+              Out-File -Encoding ascii -NoNewline "$($_.FullName).sha256"
+          }
+          Get-ChildItem out | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-win-x64
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    name: publish release
+    needs: [linux, windows]
+    if: startsWith(github.ref, 'refs/tags/portable-v') || inputs.publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Create/update release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          case "$TAG" in portable-v*) ;; *) TAG="portable-build-$(date +%Y%m%d-%H%M)" ;; esac
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+                 --title "Hermes Desktop (portable) $TAG" \
+                 --notes "Light/portable desktop builds. Assets: Windows single .exe, Linux .tar.gz, plus .sha256 files."
+          gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
