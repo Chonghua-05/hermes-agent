@@ -1,6 +1,6 @@
 // IPC + persistence for the reverse SSH tunnel (remote-access.ts).
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 import type { IpcMain } from 'electron'
@@ -38,6 +38,12 @@ export function writeRemoteAccessConfig(configPath: string, config: RemoteAccess
 export function registerRemoteAccessIpc(deps: RemoteAccessIpcDeps): RemoteAccessConfig {
   const { ipcMain, manager, configPath, broadcast } = deps
   let config = readRemoteAccessConfig(configPath)
+
+  // First run: drop a template next to the app data so the tunnel can be
+  // configured without any UI (portable installs have no settings app).
+  if (!existsSync(configPath)) {
+    writeRemoteAccessConfig(configPath, config)
+  }
 
   manager.setConfig(config)
   manager.onStatus(broadcast)
